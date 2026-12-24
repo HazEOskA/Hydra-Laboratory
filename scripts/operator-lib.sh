@@ -7,16 +7,20 @@
 
 REQUIRED_HOST="hydra-hermes-runtime-01"
 REQUIRED_USER="hydra"
-EVIDENCE_ROOT="${HYDRA_EVIDENCE_ROOT:-/var/lib/hydra-hermes/evidence}"
 
 # Confirmed sandbox and route. These are assertions to verify, never values to
 # write: no script in this bundle changes provider, model or credentials.
+# Read by the scripts that source this file (operator-runtime-verify.sh), not
+# from here, which is why a lint pass over this file alone reports them unused.
 SANDBOX="${NEMOCLAW_SANDBOX_NAME:-hydra-hermes-lab}"
+# shellcheck disable=SC2034 # read by operator-runtime-verify.sh
 EXPECTED_PROVIDER="nvidia-prod"
+# shellcheck disable=SC2034 # read by operator-runtime-verify.sh
 EXPECTED_MODEL="nvidia/nemotron-3-super-120b-a12b"
 
 # Canonical repository candidates, in preference order. /home/hydra/hydra-hermes-lab
 # is deliberately absent: OSA states it must not be assumed.
+# shellcheck disable=SC2034 # read by operator-workers-install.sh
 REPO_CANDIDATES=(
   "/opt/hydra/apps/hydra-hermes-lab"
   "/home/hydra/hermes-godlayer"
@@ -94,7 +98,6 @@ new_run_dir() {
   local kind="$1" root
   root="$(resolve_evidence_root)" \
     || die "no writable evidence root (tried \$HYDRA_EVIDENCE_ROOT, /var/lib/hydra-hermes/evidence, \$HOME/hydra-operator-evidence)"
-  EVIDENCE_ROOT="$root"
   RUN_DIR="$root/${kind}-$(stamp)"
   mkdir -p "$RUN_DIR" || die "cannot create evidence directory $RUN_DIR"
   chmod 700 "$RUN_DIR"

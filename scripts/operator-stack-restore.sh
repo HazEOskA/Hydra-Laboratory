@@ -96,21 +96,53 @@ fi
 # -- 3. zgredek broker unit ------------------------------------------------
 printf -- '-- 3. %s --\n' "$UNIT"
 UNIT_SRC="$MA_ROOT/deploy/systemd/$UNIT"
-if [[ "$(systemctl is-enabled "$UNIT" 2>/dev/null || echo not-found)" != "not-found" ]]; then
-  printf '  BEFORE  installed, is-active=%s\n\n' "$(systemctl is-active "$UNIT" 2>/dev/null || echo inactive)"
-elif [[ -f "$UNIT_SRC" ]]; then
-  printf '  BEFORE  not installed; the repository ships it at %s\n' "$UNIT_SRC"
-  act "install the repository's own unit (not a new one)" \
-    sudo install -o root -g root -m 0644 "$UNIT_SRC" "/etc/systemd/system/$UNIT"
-  act "systemctl daemon-reload" sudo systemctl daemon-reload
-  act "enable --now $UNIT" sudo systemctl enable --now "$UNIT"
-  restored=$((restored + 1))
-  [[ $EXECUTE -eq 1 ]] && printf '  AFTER   is-active=%s is-enabled=%s\n\n' \
-    "$(systemctl is-active "$UNIT" 2>/dev/null || echo inactive)" \
-    "$(systemctl is-enabled "$UNIT" 2>/dev/null || echo unknown)" || printf '\n'
+# `|| true` only absorbs the exit code so set -e does not abort on the
+# ordinary not-found case. A real systemctl already writes "not-found" to
+# stdout for a missing unit and still exits non-zero (4), so an
+# `|| echo not-found` fallback here appended a second "not-found" line and
+# made this exact-match check misread a missing unit as already installed —
+# caught by actually running this step against a real missing unit, not by
+# reading the code.
+UNIT_STATE="$(systemctl is-enabled "$UNIT" 2>/dev/null || true)"
+UNIT_STATE="${UNIT_STATE:-not-found}"
+if [[ "$UNIT_STATE" != "not-found" ]]; then
+  UNIT_ACTIVE="$(systemctl is-active "$UNIT" 2>/dev/null || true)"
+  printf '  BEFORE  installed, is-active=%s\n\n' "${UNIT_ACTIVE:-inactive}"
 else
-  printf '  BLOCKED unit source missing: %s (restore the checkout first)\n\n' "$UNIT_SRC"
-  blocked=$((blocked + 1))
+  # The unit ships on $ZGREDEK_BRANCH, not on $CANON_BRANCH, so it is never
+  # present at $UNIT_SRC from the checkout in step 1 alone. MA_ROOT already is a
+  # clone of this same repository, so the one pinned blob is fetched into it
+  # rather than switching that checkout to a different branch.
+  if [[ ! -f "$UNIT_SRC" && -d "$MA_ROOT/.git" ]]; then
+    printf '  BEFORE  not installed; %s is not in %s — fetching it from %s @ %s\n' \
+      "$UNIT" "$CANON_BRANCH" "$ZGREDEK_BRANCH" "$ZGREDEK_SHA"
+    fetch_zgredek_unit() {
+      git -C "$MA_ROOT" fetch origin "$ZGREDEK_BRANCH" >/dev/null \
+        && mkdir -p "$(dirname "$UNIT_SRC")" \
+        && git -C "$MA_ROOT" show "$ZGREDEK_SHA:deploy/systemd/$UNIT" >"$UNIT_SRC"
+    }
+    act "fetch $UNIT from $ZGREDEK_BRANCH @ $ZGREDEK_SHA" fetch_zgredek_unit
+  fi
+  if [[ -f "$UNIT_SRC" ]]; then
+    printf '  BEFORE  not installed; unit available at %s\n' "$UNIT_SRC"
+    act "install the repository's own unit (not a new one)" \
+      sudo install -o root -g root -m 0644 "$UNIT_SRC" "/etc/systemd/system/$UNIT"
+    act "systemctl daemon-reload" sudo systemctl daemon-reload
+    act "enable --now $UNIT" sudo systemctl enable --now "$UNIT"
+    restored=$((restored + 1))
+    if [[ $EXECUTE -eq 1 ]]; then
+      UNIT_ACTIVE_AFTER="$(systemctl is-active "$UNIT" 2>/dev/null || true)"
+      UNIT_STATE_AFTER="$(systemctl is-enabled "$UNIT" 2>/dev/null || true)"
+      printf '  AFTER   is-active=%s is-enabled=%s\n\n' \
+        "${UNIT_ACTIVE_AFTER:-inactive}" "${UNIT_STATE_AFTER:-unknown}"
+    else
+      printf '\n'
+    fi
+  else
+    printf '  BLOCKED unit source missing: %s (could not fetch from %s @ %s)\n\n' \
+      "$UNIT_SRC" "$ZGREDEK_BRANCH" "$ZGREDEK_SHA"
+    blocked=$((blocked + 1))
+  fi
 fi
 
 # -- 4. compose images and project ----------------------------------------
