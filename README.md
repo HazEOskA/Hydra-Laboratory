@@ -1,4 +1,4 @@
-# Hydra Hermes Lab
+po# Hydra Laboratory
 
 <div align="center">
   <img src="assets/hydra.png" alt="Hydra" width="400" />
